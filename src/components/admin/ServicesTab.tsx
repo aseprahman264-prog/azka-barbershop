@@ -81,6 +81,13 @@ const CATEGORY_BADGE_STYLES: Record<string, string> = {
   Pomade: 'bg-zinc-800 text-amber-400',
 };
 
+function generateInitials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  return parts.length > 1
+    ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+    : name.trim().slice(0, 2).toUpperCase();
+}
+
 export default function ServicesTab({
   todayStr,
   services,
@@ -104,6 +111,7 @@ export default function ServicesTab({
   });
 
   const [showAddBarber, setShowAddBarber] = useState(false);
+  const [editingBarberId, setEditingBarberId] = useState<string | null>(null);
   const [newBrb, setNewBrb] = useState({
     name: '',
     role: 'Senior Barber',
@@ -118,7 +126,6 @@ export default function ServicesTab({
     reason: '',
   });
 
-  // Gabungkan kategori standar + kategori baru yang sudah ada di database
   const availableCategories = useMemo(() => {
     const existing = services
       .map((s) => s.category?.trim())
@@ -246,30 +253,8 @@ export default function ServicesTab({
     fetchAll();
   };
 
-  const handleAddBarber = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newBrb.name.trim()) return;
-    const parts = newBrb.name.trim().split(/\s+/);
-    const initials =
-      parts.length > 1
-        ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
-        : newBrb.name.slice(0, 2).toUpperCase();
-
-    const nextCode =
-      newBrb.code.trim().toUpperCase() ||
-      String.fromCharCode(65 + (barbers.length % 26));
-
-    const { error } = await supabase.from('barbers').insert({
-      name: newBrb.name.trim(),
-      role: newBrb.role,
-      experience: newBrb.experience,
-      specialty: newBrb.specialty,
-      rating: 0,
-      available: true,
-      initials,
-      code: nextCode,
-    });
-    if (error) return notify('Gagal tambah kapster: ' + error.message);
+  // --- KAPSTER: TAMBAH, EDIT & HAPUS ---
+  const resetBarberForm = () => {
     setNewBrb({
       name: '',
       role: 'Senior Barber',
@@ -277,8 +262,73 @@ export default function ServicesTab({
       specialty: 'Fade, Classic & Modern Cut',
       code: '',
     });
+    setEditingBarberId(null);
     setShowAddBarber(false);
-    notify(`Kapster ${newBrb.name.trim()} (Kode ${nextCode}) ditambahkan!`);
+  };
+
+  const startEditBarber = (brb: Barber) => {
+    setEditingBarberId(brb.id);
+    setNewBrb({
+      name: brb.name || '',
+      role: brb.role || 'Senior Barber',
+      experience: brb.experience || '3 Tahun Pengalaman',
+      specialty: brb.specialty || 'Fade, Classic & Modern Cut',
+      code: brb.code || '',
+    });
+    setShowAddBarber(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSaveBarber = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = newBrb.name.trim();
+    if (!cleanName) return;
+
+    const initials = generateInitials(cleanName);
+    const nextCode =
+      newBrb.code.trim().toUpperCase() ||
+      String.fromCharCode(65 + (barbers.length % 26));
+
+    if (editingBarberId) {
+      const { error } = await supabase
+        .from('barbers')
+        .update({
+          name: cleanName,
+          role: newBrb.role.trim() || 'Senior Barber',
+          experience: newBrb.experience.trim() || '3 Tahun Pengalaman',
+          specialty: newBrb.specialty.trim() || 'Fade, Classic & Modern Cut',
+          initials,
+          code: nextCode,
+        })
+        .eq('id', editingBarberId);
+
+      if (error) return notify('Gagal update kapster: ' + error.message);
+      notify(`Data kapster "${cleanName}" berhasil diperbarui!`);
+    } else {
+      const { error } = await supabase.from('barbers').insert({
+        name: cleanName,
+        role: newBrb.role.trim() || 'Senior Barber',
+        experience: newBrb.experience.trim() || '3 Tahun Pengalaman',
+        specialty: newBrb.specialty.trim() || 'Fade, Classic & Modern Cut',
+        rating: 0,
+        available: true,
+        initials,
+        code: nextCode,
+      });
+
+      if (error) return notify('Gagal tambah kapster: ' + error.message);
+      notify(`Kapster ${cleanName} (Kode ${nextCode}) ditambahkan!`);
+    }
+
+    resetBarberForm();
+    fetchAll();
+  };
+
+  const handleDeleteBarber = async (id: string, name: string) => {
+    const { error } = await supabase.from('barbers').delete().eq('id', id);
+    if (error) return notify('Gagal menghapus kapster: ' + error.message);
+    if (editingBarberId === id) resetBarberForm();
+    notify(`Kapster "${name}" dihapus.`);
     fetchAll();
   };
 
@@ -312,6 +362,7 @@ export default function ServicesTab({
 
   return (
     <div className="space-y-5 sm:space-y-6">
+      {/* HEADER */}
       <div className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <span className="w-10 h-10 rounded-xl bg-violet-600 text-white flex items-center justify-center shrink-0">
@@ -322,7 +373,7 @@ export default function ServicesTab({
               Menu Harga, Kapster &amp; Jadwal Libur
             </h2>
             <p className="text-[11px] sm:text-xs text-zinc-500 mt-0.5">
-              Kelola paket harga lengkap dengan foto menu, shift kapster, dan hari libur
+              Kelola paket harga lengkap dengan foto menu, profil kapster, dan hari libur
             </p>
           </div>
         </div>
@@ -339,7 +390,7 @@ export default function ServicesTab({
 
           <button
             type="button"
-            onClick={() => setShowAddBarber(!showAddBarber)}
+            onClick={() => (showAddBarber ? resetBarberForm() : setShowAddBarber(true))}
             className="bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs px-3.5 py-2.5 rounded-xl flex items-center justify-center gap-1.5 transition-colors"
           >
             {showAddBarber ? <X className="w-4 h-4" /> : <UserPlus className="w-4 h-4" />}
@@ -348,6 +399,7 @@ export default function ServicesTab({
         </div>
       </div>
 
+      {/* FORM TAMBAH / EDIT MENU */}
       {showAddService && (
         <form
           onSubmit={handleSaveService}
@@ -439,7 +491,6 @@ export default function ServicesTab({
               className="sm:col-span-2 bg-white border border-stone-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-zinc-900 focus:outline-none focus:border-violet-600"
             />
 
-            {/* PILIH KATEGORI ATAU KETIK KATEGORI BARU */}
             {!isCustomCategory ? (
               <select
                 value={newSrv.category}
@@ -523,16 +574,32 @@ export default function ServicesTab({
         </form>
       )}
 
+      {/* FORM TAMBAH / EDIT KAPSTER */}
       {showAddBarber && (
         <form
-          onSubmit={handleAddBarber}
+          onSubmit={handleSaveBarber}
           className="bg-amber-50 border border-amber-300 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-xs"
         >
-          <div className="flex items-center gap-2">
-            <span className="w-7 h-7 rounded-lg bg-amber-600 text-white flex items-center justify-center">
-              <UserPlus className="w-4 h-4" />
-            </span>
-            <h3 className="text-sm font-extrabold text-amber-950">Tambah Kapster Baru</h3>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="w-7 h-7 rounded-lg bg-amber-600 text-white flex items-center justify-center">
+                {editingBarberId ? <Pencil className="w-3.5 h-3.5" /> : <UserPlus className="w-4 h-4" />}
+              </span>
+              <h3 className="text-sm font-extrabold text-amber-950">
+                {editingBarberId ? 'Edit Data Kapster' : 'Tambah Kapster Baru'}
+              </h3>
+            </div>
+
+            {editingBarberId && (
+              <button
+                type="button"
+                onClick={resetBarberForm}
+                className="text-xs font-bold text-rose-700 bg-white border border-rose-200 px-2.5 py-1 rounded-lg flex items-center gap-1 hover:bg-rose-50 transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Batal Edit</span>
+              </button>
+            )}
           </div>
 
           <div className="grid sm:grid-cols-12 gap-3">
@@ -547,7 +614,7 @@ export default function ServicesTab({
             <input
               type="text"
               maxLength={3}
-              placeholder="Kode Antrean (A / B)"
+              placeholder="Kode (A / B)"
               value={newBrb.code}
               onChange={(e) => setNewBrb((p) => ({ ...p, code: e.target.value.toUpperCase() }))}
               className="sm:col-span-2 bg-white border border-stone-300 rounded-xl px-3.5 py-2.5 text-sm font-[family-name:var(--font-mono)] font-extrabold text-zinc-900 uppercase focus:outline-none focus:border-amber-600"
@@ -561,22 +628,32 @@ export default function ServicesTab({
             />
             <input
               type="text"
-              placeholder="Spesialisasi (Skin Fade, Crop)"
-              value={newBrb.specialty}
-              onChange={(e) => setNewBrb((p) => ({ ...p, specialty: e.target.value }))}
+              placeholder="Pengalaman (misal: 3 Tahun Pengalaman)"
+              value={newBrb.experience}
+              onChange={(e) => setNewBrb((p) => ({ ...p, experience: e.target.value }))}
               className="sm:col-span-3 bg-white border border-stone-300 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-amber-600"
             />
           </div>
 
-          <button
-            type="submit"
-            className="bg-amber-600 hover:bg-amber-700 text-white font-extrabold px-5 py-2.5 rounded-xl text-xs transition-colors"
-          >
-            Simpan Kapster
-          </button>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <input
+              type="text"
+              placeholder="Spesialisasi (Skin Fade, Crop, Classic)"
+              value={newBrb.specialty}
+              onChange={(e) => setNewBrb((p) => ({ ...p, specialty: e.target.value }))}
+              className="flex-1 bg-white border border-stone-300 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-amber-600"
+            />
+            <button
+              type="submit"
+              className="bg-amber-600 hover:bg-amber-700 text-white font-extrabold px-6 py-2.5 rounded-xl text-xs transition-colors"
+            >
+              {editingBarberId ? 'Update Kapster' : 'Simpan Kapster'}
+            </button>
+          </div>
         </form>
       )}
 
+      {/* JADWAL LIBUR */}
       <div className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">
         <div className="flex items-center gap-3">
           <span className="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
@@ -682,6 +759,7 @@ export default function ServicesTab({
         )}
       </div>
 
+      {/* DAFTAR KAPSTER (EDIT, STATUS MASUK/LIBUR & HAPUS) */}
       <div className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-xs">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -690,10 +768,10 @@ export default function ServicesTab({
             </span>
             <div>
               <h3 className="font-extrabold text-zinc-900 text-sm sm:text-base">
-                Status Kehadiran &amp; Rating Kapster
+                Daftar Kapster, Status Kehadiran &amp; Rating
               </h3>
               <p className="text-[11px] text-zinc-500">
-                Rating asli dihitung otomatis dari ulasan pelanggan di halaman depan
+                Klik ikon pensil untuk mengubah nama, kode antrean, atau spesialisasi kapster
               </p>
             </div>
           </div>
@@ -726,40 +804,61 @@ export default function ServicesTab({
                         {stat.reviewCount > 0 ? stat.avgRating : 'Baru'}
                       </span>
                       <span className="text-[10px] text-zinc-500 font-semibold">
-                        ({stat.reviewCount} ulasan)
+                        ({stat.reviewCount})
                       </span>
                     </span>
                   </div>
                   <p className="text-xs text-zinc-500 mt-0.5 truncate">{b.role}</p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => toggleBarberAvailable(b)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1 shrink-0 transition-colors ${
-                    b.available
-                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                      : 'bg-rose-600 hover:bg-rose-700 text-white'
-                  }`}
-                >
-                  {b.available ? (
-                    <>
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Masuk</span>
-                    </>
-                  ) : (
-                    <>
-                      <XCircle className="w-3.5 h-3.5" />
-                      <span>Libur</span>
-                    </>
-                  )}
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => startEditBarber(b)}
+                    className="p-2 rounded-lg bg-white hover:bg-amber-600 text-amber-700 hover:text-white border border-stone-200 hover:border-amber-600 transition-colors"
+                    title="Edit Nama & Profil Kapster"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => toggleBarberAvailable(b)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1 transition-colors ${
+                      b.available
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                        : 'bg-rose-600 hover:bg-rose-700 text-white'
+                    }`}
+                  >
+                    {b.available ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Masuk</span>
+                      </>
+                    ) : (
+                      <>
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Libur</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteBarber(b.id, b.name)}
+                    className="p-2 rounded-lg bg-white hover:bg-rose-600 text-rose-600 hover:text-white border border-stone-200 hover:border-rose-600 transition-colors"
+                    title="Hapus Kapster"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             );
           })}
         </div>
       </div>
 
+      {/* DAFTAR MENU & TARIF */}
       <div className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-xs">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">

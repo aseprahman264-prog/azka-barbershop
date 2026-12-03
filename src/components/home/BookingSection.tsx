@@ -27,7 +27,7 @@ const TIME_SLOTS = [
   '17:00',
   '18:30',
   '19:30',
-  '20:30',
+  '20:00',
 ];
 
 interface Service {

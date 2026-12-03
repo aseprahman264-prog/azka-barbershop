@@ -650,7 +650,7 @@ export default function AdminPage() {
                 <span>Operasional</span>
               </span>
               <span className="font-[family-name:var(--font-mono)] font-bold text-zinc-100">
-                10:00 - 21:00
+                10:00 - 20:00
               </span>
             </div>
 

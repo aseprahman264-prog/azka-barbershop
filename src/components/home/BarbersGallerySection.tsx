@@ -78,11 +78,7 @@ export default function BarbersGallerySection({
   reviews,
   gallery,
 }: BarbersGallerySectionProps) {
-  const [liveReviews, setLiveReviews] = useState<BarberReview[]>(reviews);
-
-  useEffect(() => {
-    setLiveReviews(reviews);
-  }, [reviews]);
+  const [realtimeReviews, setRealtimeReviews] = useState<BarberReview[] | null>(null);
 
   useEffect(() => {
     const channel = supabase
@@ -95,7 +91,7 @@ export default function BarbersGallerySection({
             .from('barber_reviews')
             .select('*')
             .order('created_at', { ascending: false });
-          if (data) setLiveReviews(data as BarberReview[]);
+          if (data) setRealtimeReviews(data as BarberReview[]);
         }
       )
       .subscribe();
@@ -104,6 +100,8 @@ export default function BarbersGallerySection({
       supabase.removeChannel(channel);
     };
   }, []);
+
+  const liveReviews = realtimeReviews ?? reviews;
 
   const getBarberRatingStats = (barber: Barber) => {
     const barberRevs = liveReviews.filter((r) => r.barber_id === barber.id);

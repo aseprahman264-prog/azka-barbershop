@@ -16,7 +16,7 @@ import {
   Clock,
 } from 'lucide-react';
 
-const TIME_SLOTS = [
+const DEFAULT_TIME_SLOTS = [
   '10:00',
   '11:00',
   '12:00',
@@ -75,6 +75,7 @@ interface BookingSectionProps {
     is_open: boolean;
     open_hours: string;
     closed_message: string;
+    time_slots?: string[];
   };
   form: {
     serviceId: string;
@@ -112,6 +113,13 @@ export default function BookingSection({
 }: BookingSectionProps) {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  const activeTimeSlots = useMemo(() => {
+    if (storeStatus.time_slots && storeStatus.time_slots.length > 0) {
+      return storeStatus.time_slots;
+    }
+    return DEFAULT_TIME_SLOTS;
+  }, [storeStatus.time_slots]);
 
   const selectedBarber = useMemo(
     () => barbers.find((b) => b.id === form.barberId),
@@ -393,7 +401,7 @@ export default function BookingSection({
                   </div>
                 ) : (
                   <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
-                    {TIME_SLOTS.map((slot) => {
+                    {activeTimeSlots.map((slot) => {
                       const full = bookedSlots.includes(slot);
                       const selected = form.time === slot;
                       return (

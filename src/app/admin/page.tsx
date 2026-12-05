@@ -114,6 +114,20 @@ interface BarberReview {
   rating: number;
 }
 
+const DEFAULT_TIME_SLOTS = [
+  '10:00',
+  '11:00',
+  '12:00',
+  '13:00',
+  '14:00',
+  '15:00',
+  '16:00',
+  '17:00',
+  '18:30',
+  '19:30',
+  '20:00',
+];
+
 const jakartaSans = Plus_Jakarta_Sans({
   subsets: ['latin'],
   weight: ['500', '600', '700', '800'],
@@ -133,6 +147,7 @@ export default function AdminPage() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
+  const [verifyingPin, setVerifyingPin] = useState(false);
 
   const [todayStr, setTodayStr] = useState('');
   const [tab, setTab] = useState<AdminTab>('dashboard');
@@ -145,6 +160,10 @@ export default function AdminPage() {
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [reviews, setReviews] = useState<BarberReview[]>([]);
   const [storeOpen, setStoreOpen] = useState(true);
+  const [timeSlots, setTimeSlots] = useState<string[]>(DEFAULT_TIME_SLOTS);
+  const [currentAdminPin, setCurrentAdminPin] = useState<string>(
+    process.env.NEXT_PUBLIC_ADMIN_PIN || '123456'
+  );
 
   // Shared POS States
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -194,7 +213,15 @@ export default function AdminPage() {
     if (bkg) setBookings(bkg as Booking[]);
     if (trx) setTransactions(trx as Transaction[]);
     if (gal) setGallery(gal as GalleryItem[]);
-    if (stg) setStoreOpen(Boolean(stg.is_open));
+    if (stg) {
+      setStoreOpen(Boolean(stg.is_open));
+      if (Array.isArray(stg.time_slots) && stg.time_slots.length > 0) {
+        setTimeSlots(stg.time_slots as string[]);
+      }
+      if (stg.admin_pin) {
+        setCurrentAdminPin(String(stg.admin_pin));
+      }
+    }
     if (hol) setHolidays(hol as Holiday[]);
     if (rev) setReviews(rev as BarberReview[]);
   }, []);
@@ -233,15 +260,24 @@ export default function AdminPage() {
     };
   }, [authenticated, fetchAll]);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const validPin = process.env.NEXT_PUBLIC_ADMIN_PIN || '123456';
+    setVerifyingPin(true);
+    const { data: stg } = await supabase
+      .from('store_settings')
+      .select('admin_pin')
+      .eq('id', 1)
+      .maybeSingle();
+    setVerifyingPin(false);
+
+    const validPin = stg?.admin_pin || process.env.NEXT_PUBLIC_ADMIN_PIN || '123456';
     if (pinInput === validPin) {
+      setCurrentAdminPin(validPin);
       sessionStorage.setItem('azka_admin_auth', 'true');
       setAuthenticated(true);
       setPinError('');
     } else {
-      setPinError('PIN Admin tidak sesuai. Silakan coba kembali.');
+      setPinError('Sandi / PIN Admin tidak sesuai. Silakan coba kembali.');
     }
   };
 
@@ -329,7 +365,7 @@ export default function AdminPage() {
     },
     {
       id: 'services',
-      label: 'Harga, Kapster & Libur',
+      label: 'Harga, Kapster & Setting',
       icon: Scissors,
       iconBg: 'bg-violet-100',
       iconColor: 'text-violet-700',
@@ -352,6 +388,11 @@ export default function AdminPage() {
       group: 'operasional',
     },
   ];
+
+  const operatingHoursLabel = useMemo(() => {
+    if (timeSlots.length === 0) return '10:00 - 20:00';
+    return `${timeSlots[0]} - ${timeSlots[timeSlots.length - 1]}`;
+  }, [timeSlots]);
 
   if (checkingAuth) {
     return <div className={`${jakartaSans.className} min-h-screen bg-[#F8F7F4]`} />;
@@ -378,7 +419,7 @@ export default function AdminPage() {
                 Admin &amp; Kasir AZKA
               </h1>
               <p className="text-xs text-zinc-500 mt-1">
-                Masukkan 6-digit PIN otorisasi untuk membuka panel
+                Masukkan sandi / PIN otorisasi untuk membuka panel
               </p>
             </div>
           </div>
@@ -390,12 +431,11 @@ export default function AdminPage() {
               </div>
               <input
                 type="password"
-                inputMode="numeric"
-                maxLength={8}
-                placeholder="••••••"
+                maxLength={32}
+                placeholder="Masukkan sandi..."
                 value={pinInput}
                 onChange={(e) => setPinInput(e.target.value)}
-                className="w-full text-center tracking-[0.4em] font-[family-name:var(--font-mono)] bg-[#F8F7F4] border border-stone-300 rounded-xl pl-12 pr-4 py-3.5 text-lg font-extrabold text-zinc-900 focus:outline-none focus:border-amber-600 focus:bg-white transition-colors"
+                className="w-full text-center tracking-[0.25em] font-[family-name:var(--font-mono)] bg-[#F8F7F4] border border-stone-300 rounded-xl pl-12 pr-4 py-3.5 text-lg font-extrabold text-zinc-900 focus:outline-none focus:border-amber-600 focus:bg-white transition-colors"
               />
             </div>
             {pinError && (
@@ -405,9 +445,10 @@ export default function AdminPage() {
 
           <button
             type="submit"
+            disabled={verifyingPin}
             className="w-full py-3.5 rounded-xl bg-zinc-900 hover:bg-amber-600 text-white font-bold text-sm transition-colors flex items-center justify-center gap-2 shadow-sm"
           >
-            <span>Buka Control Center</span>
+            <span>{verifyingPin ? 'Memeriksa Sandi...' : 'Buka Control Center'}</span>
             <ChevronRight className="w-4 h-4 text-amber-400" />
           </button>
 
@@ -650,7 +691,7 @@ export default function AdminPage() {
                 <span>Operasional</span>
               </span>
               <span className="font-[family-name:var(--font-mono)] font-bold text-zinc-100">
-                10:00 - 20:00
+                {operatingHoursLabel}
               </span>
             </div>
 
@@ -735,6 +776,8 @@ export default function AdminPage() {
               barbers={barbers}
               reviews={reviews}
               holidays={holidays}
+              timeSlots={timeSlots}
+              currentAdminPin={currentAdminPin}
               notify={notify}
               fetchAll={fetchAll}
             />

@@ -21,6 +21,9 @@ import {
   XCircle,
   Link as LinkIcon,
   Hash,
+  Clock,
+  KeyRound,
+  Save,
 } from 'lucide-react';
 
 interface Service {
@@ -66,6 +69,8 @@ interface ServicesTabProps {
   barbers: Barber[];
   reviews?: BarberReview[];
   holidays: Holiday[];
+  timeSlots: string[];
+  currentAdminPin: string;
   notify: (msg: string) => void;
   fetchAll: () => void;
 }
@@ -94,6 +99,8 @@ export default function ServicesTab({
   barbers,
   reviews = [],
   holidays,
+  timeSlots,
+  currentAdminPin,
   notify,
   fetchAll,
 }: ServicesTabProps) {
@@ -126,6 +133,12 @@ export default function ServicesTab({
     reason: '',
   });
 
+  // State pengaturan slot jam & PIN admin
+  const [newSlotInput, setNewSlotInput] = useState('');
+  const [pinDraft, setPinDraft] = useState('');
+  const [showPinText, setShowPinText] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+
   const availableCategories = useMemo(() => {
     const existing = services
       .map((s) => s.category?.trim())
@@ -154,6 +167,64 @@ export default function ServicesTab({
 
     return map;
   }, [barbers, reviews]);
+
+  // --- KELOLA SLOT JAM BOOKING ---
+  const handleAddTimeSlot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const formatted = newSlotInput.trim();
+    if (!formatted) return;
+    if (timeSlots.includes(formatted)) {
+      return notify(`Jam ${formatted} sudah ada dalam daftar.`);
+    }
+
+    const updatedSlots = [...timeSlots, formatted].sort();
+    setSavingSettings(true);
+    const { error } = await supabase
+      .from('store_settings')
+      .upsert({ id: 1, time_slots: updatedSlots });
+    setSavingSettings(false);
+
+    if (error) return notify('Gagal menambah jam: ' + error.message);
+    setNewSlotInput('');
+    notify(`Slot jam ${formatted} WIB berhasil ditambahkan!`);
+    fetchAll();
+  };
+
+  const handleRemoveTimeSlot = async (slotToRemove: string) => {
+    if (timeSlots.length <= 1) {
+      return notify('Minimal harus tersisa 1 slot jam booking.');
+    }
+    const updatedSlots = timeSlots.filter((s) => s !== slotToRemove);
+    setSavingSettings(true);
+    const { error } = await supabase
+      .from('store_settings')
+      .upsert({ id: 1, time_slots: updatedSlots });
+    setSavingSettings(false);
+
+    if (error) return notify('Gagal menghapus jam: ' + error.message);
+    notify(`Slot jam ${slotToRemove} WIB dihapus.`);
+    fetchAll();
+  };
+
+  // --- KELOLA SANDI / PIN ADMIN ---
+  const handleUpdateAdminPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPin = pinDraft.trim();
+    if (cleanPin.length < 4) {
+      return notify('Sandi / PIN baru minimal 4 karakter.');
+    }
+
+    setSavingSettings(true);
+    const { error } = await supabase
+      .from('store_settings')
+      .upsert({ id: 1, admin_pin: cleanPin });
+    setSavingSettings(false);
+
+    if (error) return notify('Gagal menyimpan sandi baru: ' + error.message);
+    setPinDraft('');
+    notify('Sandi / PIN masuk Admin berhasil diperbarui!');
+    fetchAll();
+  };
 
   const handleServiceImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -253,7 +324,6 @@ export default function ServicesTab({
     fetchAll();
   };
 
-  // --- KAPSTER: TAMBAH, EDIT & HAPUS ---
   const resetBarberForm = () => {
     setNewBrb({
       name: '',
@@ -370,10 +440,10 @@ export default function ServicesTab({
           </span>
           <div>
             <h2 className="text-base sm:text-lg font-extrabold text-zinc-900 leading-tight">
-              Menu Harga, Kapster &amp; Jadwal Libur
+              Menu Harga, Kapster &amp; Pengaturan Toko
             </h2>
             <p className="text-[11px] sm:text-xs text-zinc-500 mt-0.5">
-              Kelola paket harga lengkap dengan foto menu, profil kapster, dan hari libur
+              Kelola paket harga, profil kapster, jadwal libur, jam booking, dan sandi admin
             </p>
           </div>
         </div>
@@ -653,6 +723,118 @@ export default function ServicesTab({
         </form>
       )}
 
+      {/* PENGATURAN SLOT JAM BOOKING & SANDI ADMIN */}
+      <div className="grid lg:grid-cols-12 gap-5">
+        {/* SLOT JAM TERSEDIA (WIB) */}
+        <div className="lg:col-span-7 bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">
+          <div className="flex items-center gap-3">
+            <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+              <Clock className="w-4 h-4" />
+            </span>
+            <div>
+              <h3 className="font-extrabold text-zinc-900 text-sm sm:text-base">
+                Atur Jam Tersedia Booking (WIB)
+              </h3>
+              <p className="text-[11px] sm:text-xs text-zinc-500">
+                Tambah atau hapus jam yang muncul di halaman booking pelanggan
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleAddTimeSlot} className="flex items-center gap-2">
+            <input
+              type="time"
+              required
+              value={newSlotInput}
+              onChange={(e) => setNewSlotInput(e.target.value)}
+              className="bg-[#F8F7F4] border border-stone-300 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-[family-name:var(--font-mono)] font-bold text-zinc-900 focus:outline-none focus:border-emerald-600 focus:bg-white"
+            />
+            <button
+              type="submit"
+              disabled={savingSettings}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Tambah Jam</span>
+            </button>
+          </form>
+
+          <div className="flex flex-wrap gap-2">
+            {timeSlots.map((slot) => (
+              <div
+                key={slot}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F8F7F4] border border-stone-200 font-[family-name:var(--font-mono)] text-xs font-extrabold text-zinc-900"
+              >
+                <span>{slot}</span>
+                <button
+                  type="button"
+                  disabled={savingSettings}
+                  onClick={() => handleRemoveTimeSlot(slot)}
+                  title={`Hapus jam ${slot}`}
+                  className="text-zinc-400 hover:text-rose-600 transition-colors"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* SANDI / PIN MASUK ADMIN */}
+        <div className="lg:col-span-5 bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">
+          <div className="flex items-center gap-3">
+            <span className="w-9 h-9 rounded-xl bg-zinc-900 text-amber-400 flex items-center justify-center shrink-0">
+              <KeyRound className="w-4 h-4" />
+            </span>
+            <div>
+              <h3 className="font-extrabold text-zinc-900 text-sm sm:text-base">
+                Sandi / PIN Masuk Admin
+              </h3>
+              <p className="text-[11px] sm:text-xs text-zinc-500">
+                Ubah sandi login panel admin kapan saja tanpa deploy ulang
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-[#F8F7F4] border border-stone-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="text-xs">
+              <span className="text-zinc-500 font-semibold block">Sandi Saat Ini:</span>
+              <span className="font-[family-name:var(--font-mono)] font-extrabold text-zinc-900">
+                {showPinText ? currentAdminPin : '••••••••'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPinText((p) => !p)}
+              className="p-2 rounded-lg bg-white border border-stone-200 text-zinc-600 hover:text-zinc-900 transition-colors"
+              title={showPinText ? 'Sembunyikan Sandi' : 'Lihat Sandi'}
+            >
+              {showPinText ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+
+          <form onSubmit={handleUpdateAdminPin} className="flex items-center gap-2">
+            <input
+              type="text"
+              required
+              maxLength={32}
+              placeholder="Ketik sandi / PIN baru..."
+              value={pinDraft}
+              onChange={(e) => setPinDraft(e.target.value)}
+              className="flex-1 min-w-0 bg-[#F8F7F4] border border-stone-300 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-[family-name:var(--font-mono)] font-bold text-zinc-900 focus:outline-none focus:border-amber-600 focus:bg-white"
+            />
+            <button
+              type="submit"
+              disabled={savingSettings}
+              className="bg-zinc-900 hover:bg-amber-600 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 shrink-0 transition-colors"
+            >
+              <Save className="w-3.5 h-3.5 text-amber-400" />
+              <span>Simpan</span>
+            </button>
+          </form>
+        </div>
+      </div>
+
       {/* JADWAL LIBUR */}
       <div className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">
         <div className="flex items-center gap-3">
@@ -759,7 +941,7 @@ export default function ServicesTab({
         )}
       </div>
 
-      {/* DAFTAR KAPSTER (EDIT, STATUS MASUK/LIBUR & HAPUS) */}
+      {/* DAFTAR KAPSTER */}
       <div className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-xs">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">

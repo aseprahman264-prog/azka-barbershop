@@ -127,9 +127,14 @@ export default function HomePage() {
   const [gallery, setGallery] = useState<GalleryItem[]>([]);
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [reviews, setReviews] = useState<BarberReview[]>([]);
-  const [storeStatus, setStoreStatus] = useState({
+  const [storeStatus, setStoreStatus] = useState<{
+    is_open: boolean;
+    open_hours: string;
+    closed_message: string;
+    time_slots?: string[];
+  }>({
     is_open: true,
-    open_hours: '10:00 – 21:00 WIB',
+    open_hours: '10:00 – 20:00 WIB',
     closed_message: 'Maaf, AZKA BARBERSHOP sedang tutup sementara.',
   });
   const [loading, setLoading] = useState(true);
@@ -208,10 +213,19 @@ export default function HomePage() {
         setGallery(GALLERY_ITEMS);
       }
       if (stg) {
+        const dynamicSlots =
+          Array.isArray(stg.time_slots) && stg.time_slots.length > 0
+            ? (stg.time_slots as string[])
+            : undefined;
         setStoreStatus({
           is_open: Boolean(stg.is_open),
-          open_hours: stg.open_hours || '10:00 – 21:00 WIB',
+          open_hours:
+            stg.open_hours ||
+            (dynamicSlots
+              ? `${dynamicSlots[0]} – ${dynamicSlots[dynamicSlots.length - 1]} WIB`
+              : '10:00 – 20:00 WIB'),
           closed_message: stg.closed_message || 'Maaf, toko sedang tutup sementara.',
+          time_slots: dynamicSlots,
         });
       }
       if (hol) setHolidays(hol as Holiday[]);
